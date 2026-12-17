@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import time
 from collections import Counter
 from datetime import datetime, timezone
@@ -40,8 +41,9 @@ def find_or_open_document(client, dwg: Path):
                 return candidate, False
     except Exception:
         pass
-    retry(lambda: app.Documents.Open(str(dwg)), attempts=10, delay=1.0)
-    document = retry(lambda: app.ActiveDocument)
+    document = retry(lambda: app.Documents.Open(str(dwg)), attempts=10, delay=1.0)
+    if Path(retry(lambda: document.FullName)).resolve() != dwg:
+        raise RuntimeError("Unexpected document after opening DWG.")
     retry(lambda: document.ModelSpace.Count)
     return document, True
 
@@ -53,6 +55,8 @@ def main() -> int:
     parser.add_argument("--expected-units", choices=sorted(set(INSUNITS.values())))
     parser.add_argument("--required-layers", default="")
     parser.add_argument("--geometry-only", action="store_true")
+    parser.add_argument("--measure-circles", nargs=2, metavar=("HANDLE_A", "HANDLE_B"),
+                        help="Read center distance from two actual ModelSpace circles.")
     parser.add_argument("--close", action="store_true", help="Close the DWG after inspection. Default leaves it open to avoid closing a user's existing document.")
     args = parser.parse_args()
     try:
@@ -69,18 +73,31 @@ def main() -> int:
     try:
         counts = Counter()
         layers = Counter()
+        requested = [h.upper() for h in args.measure_circles or []]
+        centers = {}
+        measurement = None
         modelspace = retry(lambda: doc.ModelSpace)
         total = int(retry(lambda: modelspace.Count))
         for index in range(total):
             entity = retry(lambda idx=index: modelspace.Item(idx))
             object_name = str(retry(lambda: entity.ObjectName))
             counts[object_name] += 1
+            if requested and object_name == "AcDbCircle":
+                handle = str(retry(lambda: entity.Handle)).upper()
+                if handle in requested:
+                    centers[handle] = list(retry(lambda: entity.Center))
             try:
                 layers[str(retry(lambda: entity.Layer))] += 1
             except Exception:
                 layers["<unreadable>"] += 1
         unit_code = int(retry(lambda: doc.GetVariable("INSUNITS")))
         units = INSUNITS.get(unit_code, f"code-{unit_code}")
+        if requested:
+            if len(centers) != 2:
+                errors.append("Provide handles for two distinct circles in ModelSpace.")
+            else:
+                measurement = {"handles": requested, "centers": centers, "units": units,
+                               "distance": math.dist(*(centers[h] for h in requested))}
         if not counts:
             errors.append("ModelSpace is empty.")
         if args.expected_units and units != args.expected_units:
@@ -97,7 +114,7 @@ def main() -> int:
             "tool": "inspect_dwg_output/1.0", "timestamp_utc": datetime.now(timezone.utc).isoformat(),
             "inputs": [{"path": str(dwg)}], "status": status,
             "metrics": {"modelspace_total": sum(counts.values()), "entity_counts": counts, "layer_counts": layers, "insunits_code": unit_code, "units": units, "annotation_objects": annotations},
-            "warnings": warnings, "blockers": errors,
+            "circle_measurement": measurement, "warnings": warnings, "blockers": errors,
         }
     finally:
         if args.close and opened_by_script:

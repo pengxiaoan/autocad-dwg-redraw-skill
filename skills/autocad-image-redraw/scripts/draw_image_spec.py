@@ -349,13 +349,15 @@ def add_line(space, entity: dict[str, Any]):
 def add_polyline(space, entity: dict[str, Any]):
     coords: list[float] = []
     points = list(entity["points"])
-    if bool(entity.get("closed", False)) and points:
-        if xy(points[0]) != xy(points[-1]):
-            points.append(points[0])
+    closed = bool(entity.get("closed", False))
+    if closed and len(points) > 2 and xy(points[0]) == xy(points[-1]):
+        points.pop()
     for point in points:
         x, y = xy(point)
         coords.extend([x, y])
     obj = space.AddLightWeightPolyline(variant_double_array(coords))
+    if closed:
+        obj.Closed = True
     apply_props(obj, entity)
     return [obj]
 
@@ -610,11 +612,11 @@ def render_spec(spec: dict[str, Any], output: Path, args: argparse.Namespace) ->
         raise FileExistsError(f"Output exists; pass --overwrite to replace it: {output}")
     if output.exists() and args.overwrite:
         output.unlink()
-    doc.SaveAs(str(output))
     try:
         acad.ZoomExtents()
     except Exception:
         pass
+    doc.SaveAs(str(output))
     return drawn
 
 

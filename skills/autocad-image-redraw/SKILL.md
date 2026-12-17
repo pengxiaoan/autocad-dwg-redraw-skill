@@ -1,6 +1,6 @@
 ---
 name: autocad-image-redraw
-description: Convert raster drawing references—including screenshots, scans, photos, sketches, exported PNG/JPG files, and photographed plans—into structured, editable AutoCAD DWG/DXF drawings with explicit evidence tracking, input preflight, specification validation, output inspection, and visual comparison. Use for dimension-driven redraws, hybrid reconstruction, visual tracing, or geometry-only redraws when the source is an image rather than a trustworthy source DWG.
+description: Redraw photos, scans, sketches and screenshots as editable AutoCAD DWG/DXF. Use for 图片转CAD, 手机斜拍图纸校正, 已知尺寸定尺, mechanical drawing traces and center-distance checks. Supports four-corner perspective correction, scaled linework, fitted circles, plate slots, reviewed labels and CAD validation. Use autocad-dwg-redraw for a trustworthy source DWG.
 ---
 
 # AutoCAD Image Redraw
@@ -31,7 +31,8 @@ If the source lacks a unit or scale anchor, choose `visual-trace` or use `unitle
 Use Windows with AutoCAD and `pywin32` for DWG generation/inspection. Preflight and comparison require Pillow, NumPy, and OpenCV; DXF preview requires `ezdxf` and PyMuPDF:
 
 ```powershell
-python -m pip install pywin32 pillow numpy opencv-python ezdxf pymupdf
+python -m pip install pillow numpy opencv-python ezdxf pymupdf scikit-image
+python -m pip install pywin32  # Windows DWG steps only
 ```
 
 ## End-to-End Workflow
@@ -45,6 +46,14 @@ python scripts\preflight_image_redraw.py --image input.jpg --mode general --outp
 ```
 
 Review rotation, crop, resolution, contrast, blur, perspective, occlusion, visible units, and available scale anchors. A quality warning is not automatically a blocker; it becomes a blocker when the selected profile requires evidence the image cannot provide.
+
+### 1a. Photographed paper and calibrated tracing
+
+For a skewed flat page, use [the photo workflow](references/photo-workflow.md) before measuring or tracing. Inspect the corner overlay and verify the page aspect and orientation. Calibrate on a long, legible dimension in the chosen view. Reserve a different dimension for an independent check when available.
+
+- For dense assembly sheets use `trace_sheet.py`. It emits layered DXF, a trace report and an overlay directly. Supply reviewed label boxes for native text. Continue with output inspection and visual review in steps 5–7. This route is a visual or hybrid reconstruction. It cannot satisfy a strict engineering redraw by itself.
+- For one isolated plate with closed strokes, use `trace_plate.py` to propose a semantic spec and audit DXF. Review skipped features and validate the spec before DWG creation.
+- For ambiguous geometry or strict dimension-driven tasks use the calibrated image as evidence in step 2. Never use a detail view's apparent size to constrain a different view.
 
 ### 2. Build a semantic redraw spec
 
@@ -97,6 +106,8 @@ Verify the file opens, ModelSpace is nonempty, units match the spec, expected la
 ```powershell
 python scripts\render_dxf_preview.py --dxf outputs\redraw.dxf --png reports\cad-preview.png --pdf reports\cad-preview.pdf
 ```
+
+For a two-circle check, identify the intended circles visually and add `--measure-circles HANDLE_A HANDLE_B` to the DWG inspection. Record the actual measurement and its unit. Compare against an independent reference only after measuring.
 
 ### 6. Compare against the source
 

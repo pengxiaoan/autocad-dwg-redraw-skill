@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -20,6 +19,8 @@ from typing import Any
 import cv2
 import ezdxf
 import numpy as np
+
+from rectify_photo import UNITS, load_calibration
 
 
 def load_image(path: Path) -> np.ndarray:
@@ -108,7 +109,8 @@ def detect_lines(mask: np.ndarray, min_length: int, max_gap: int, threshold: int
         return []
     seen = set()
     lines: list[tuple[int, int, int, int]] = []
-    for item in raw[:, 0, :]:
+    # OpenCV bindings may return (N, 1, 4) or (N, 4).
+    for item in raw.reshape(-1, 4):
         line = snap_line(tuple(int(v) for v in item), snap_degrees)
         if length(line) < min_length:
             continue
@@ -136,7 +138,7 @@ def detect_circles(mask: np.ndarray, min_radius: int, max_radius: int, param2: i
         return []
     result = []
     seen = set()
-    for x, y, r in np.round(circles[0, :]).astype(int):
+    for x, y, r in np.round(circles.reshape(-1, 3)).astype(int):
         key = (round(x / 3) * 3, round(y / 3) * 3, round(r / 2) * 2)
         if key in seen:
             continue
@@ -186,10 +188,11 @@ def write_dxf(
     circles: list[tuple[int, int, int]],
     contours: list[list[tuple[int, int]]],
     add_border: bool,
+    units: str = "unitless",
 ) -> Counter:
     h, w = image_shape[:2]
     doc = ezdxf.new("R2010")
-    doc.units = ezdxf.units.MM
+    doc.units = UNITS[units]
     add_layers(doc)
     msp = doc.modelspace()
     counts = Counter()
@@ -223,6 +226,8 @@ def write_dxf(
 
 
 def convert_dxf_to_dwg(dxf_path: Path, dwg_path: Path, attach_document: str | None = None) -> dict[str, Any]:
+    if dwg_path.suffix.lower() != ".dwg" or dwg_path.exists():
+        raise ValueError(f"Choose a new file with a .dwg extension: {dwg_path}")
     try:
         import pythoncom
         import win32com.client
@@ -245,13 +250,15 @@ def convert_dxf_to_dwg(dxf_path: Path, dwg_path: Path, attach_document: str | No
         app.Visible = True
     except Exception:
         pass
-    if dwg_path.exists():
-        dwg_path.unlink()
-    app.Documents.Open(str(dxf_path))
-    time.sleep(0.5)
-    doc = app.ActiveDocument
+    dwg_path.parent.mkdir(parents=True, exist_ok=True)
+    doc = app.Documents.Open(str(dxf_path))
+    if Path(doc.FullName).resolve() != dxf_path.resolve():
+        raise RuntimeError("AutoCAD opened an unexpected document.")
     entity_count = int(doc.ModelSpace.Count)
+    app.ZoomExtents()
     doc.SaveAs(str(dwg_path))
+    if not dwg_path.is_file() or dwg_path.stat().st_size == 0:
+        raise RuntimeError(f"No DWG saved at {dwg_path}")
     return {"dwg": str(dwg_path), "autocad_document": str(doc.Name), "modelspace_entities": entity_count}
 
 
@@ -277,7 +284,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--stats", help="Optional JSON statistics path.")
     parser.add_argument("--polarity", choices=["auto", "light", "dark"], default="auto", help="Linework polarity. light=bright lines, dark=dark lines.")
     parser.add_argument("--threshold", type=int, default=150, help="Binary threshold. For light linework, pixels >= threshold are selected.")
-    parser.add_argument("--scale", type=float, default=1.0, help="DXF units per pixel. Default keeps pixel-sized CAD coordinates.")
+    parser.add_argument("--scale", type=float, help="DXF units per pixel. Defaults to unitless pixels.")
+    parser.add_argument("--units", choices=sorted(UNITS), help="Use only with an explicit --scale.")
+    parser.add_argument("--calibration", help="rectify_photo.py calibration.json for this exact rectified PNG.")
     parser.add_argument("--no-auto-crop", action="store_true", help="Do not crop to the detected sheet/border area.")
     parser.add_argument("--crop-margin", type=int, default=4, help="Pixel margin around detected sheet crop.")
     parser.add_argument("--crop-min-area-ratio", type=float, default=0.20, help="Minimum contour bounding-box area ratio for sheet crop.")
@@ -303,6 +312,17 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     image_path = Path(args.image).resolve()
+    if args.calibration:
+        if args.scale is not None or args.units:
+            parser.error("--calibration supplies both scale and units.")
+        cal = load_calibration(args.calibration, image_path)
+        args.scale, args.units = cal["units_per_pixel"], cal["units"]
+    if args.units and args.units != "unitless" and args.scale is None:
+        parser.error("Physical units require --scale or --calibration.")
+    args.scale = 1. if args.scale is None else args.scale
+    args.units = args.units or "unitless"
+    if not math.isfinite(args.scale) or args.scale <= 0:
+        parser.error("--scale must be positive and finite.")
     output = Path(args.output).resolve()
     image = load_image(image_path)
     mask = make_linework_mask(image, args.threshold, args.polarity)
@@ -314,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
     lines = detect_lines(mask, args.min_line_length, args.max_line_gap, args.hough_threshold, args.snap_degrees)
     circles = detect_circles(mask, args.min_radius, args.max_radius, args.circle_param2) if args.circles else []
     contours = [] if args.no_contours else trace_contours(mask, args.min_contour_area, args.min_contour_perimeter, args.epsilon_ratio, args.max_contour_vertices)
-    counts = write_dxf(output, image.shape, args.scale, lines, circles, contours, not args.no_border)
+    counts = write_dxf(output, image.shape, args.scale, lines, circles, contours, not args.no_border, args.units)
     dwg_result = None
     if args.dwg_output:
         dwg_result = convert_dxf_to_dwg(output, Path(args.dwg_output).resolve(), args.attach_document)
@@ -326,6 +346,8 @@ def main(argv: list[str] | None = None) -> int:
 
     stats: dict[str, Any] = {
         "input": str(image_path),
+        "units": args.units,
+        "units_per_pixel": args.scale,
         "output": str(output),
         "dwg_output": dwg_result,
         "preview": str(preview_path) if preview_path else None,

@@ -1,5 +1,7 @@
 # 图片自动绘制 DWG 使用教程
 
+**斜拍图纸**可直接看[四角校正、定尺和圆心复测](../skills/autocad-image-redraw/references/photo-workflow.md)。先检查纸角和纸张宽高比，再用选定视图内的已知长度标定。图框、标题栏和其他比例的放大图只作参考。
+
 本教程介绍如何使用 `autocad-image-redraw`，把 JPG、JPEG、PNG、扫描件、截图、手绘草图或拍摄的工程图，整理为可编辑的 AutoCAD DWG/DXF，并完成输入检查、规格校验、CAD 检查和图片对比。
 
 ## 1. GitHub 地址
@@ -51,7 +53,7 @@ cd autocad-dwg-redraw-skill
 安装 Python 依赖：
 
 ```powershell
-python -m pip install pywin32 pillow numpy opencv-python ezdxf pymupdf
+python -m pip install pywin32 pillow numpy opencv-python ezdxf pymupdf scikit-image
 ```
 
 依赖用途：

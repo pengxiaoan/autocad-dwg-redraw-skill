@@ -7,18 +7,30 @@ This repository contains two Codex skills:
 
 Chinese tutorial: [图片自动绘制 DWG 使用教程](docs/图片自动绘制DWG使用教程.md)
 
+### 斜拍图纸转 CAD
+
+拍到整张纸、四角清晰时，可以先按纸张宽高比校正透视，再选图内一条已知尺寸定尺。装配图支持分层描线、拟合原生圆、按复核框录入文字，并能在 DWG 中读取两圆中心距。单个板件还支持提取闭合外轮廓和水平、竖直长圆槽。
+
+详细步骤见[斜拍图纸操作指南](skills/autocad-image-redraw/references/photo-workflow.md)。没有已知尺寸时保留无单位图形。仅复核一个中心距不能证明整张图符合加工要求。
+
+如果手边有本地安装包，把 `autocad-image-redraw.zip` 放进项目文件夹，然后告诉 Codex
+
+```text
+请安装项目里的 autocad-image-redraw.zip。同时检查运行依赖。
+```
+
 ## Install
 
 Install the skill from this repository:
 
 ```powershell
-python %USERPROFILE%\.codex\skills\.system\skill-installer\scripts\install-skill-from-github.py --repo <owner>/<repo> --path skills/autocad-dwg-redraw
+python "$HOME\.codex\skills\.system\skill-installer\scripts\install-skill-from-github.py" --repo pengxiaoan/autocad-dwg-redraw-skill --path skills/autocad-dwg-redraw
 ```
 
 Or with a GitHub URL:
 
 ```powershell
-python %USERPROFILE%\.codex\skills\.system\skill-installer\scripts\install-skill-from-github.py --url https://github.com/<owner>/<repo>/tree/main/skills/autocad-dwg-redraw
+python "$HOME\.codex\skills\.system\skill-installer\scripts\install-skill-from-github.py" --url https://github.com/pengxiaoan/autocad-dwg-redraw-skill/tree/main/skills/autocad-dwg-redraw
 ```
 
 Restart Codex after installation.
@@ -26,7 +38,7 @@ Restart Codex after installation.
 Install the image-to-DWG skill:
 
 ```powershell
-python %USERPROFILE%\.codex\skills\.system\skill-installer\scripts\install-skill-from-github.py --repo pengxiaoan/autocad-dwg-redraw-skill --path skills/autocad-image-redraw
+python "$HOME\.codex\skills\.system\skill-installer\scripts\install-skill-from-github.py" --repo pengxiaoan/autocad-dwg-redraw-skill --path skills/autocad-image-redraw
 ```
 
 ## Use
